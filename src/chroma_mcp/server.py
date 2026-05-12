@@ -1,5 +1,6 @@
 from typing import Dict, List, TypedDict, Union
 from enum import Enum
+import sys
 import chromadb
 from mcp.server.fastmcp import FastMCP
 import os
@@ -31,6 +32,17 @@ mcp = FastMCP("chroma")
 
 # Global variables
 _chroma_client = None
+
+LOCAL_VOYAGE_MODEL = "voyage-4-nano"
+LOCAL_VOYAGE_API_BASE = "http://10.102.196.123:18305/v1"
+
+class LocalVoyageEmbeddingFunction(OpenAIEmbeddingFunction):
+    def __init__(self):
+        super().__init__(
+            api_key=os.getenv("CHROMA_OPENAI_API_KEY", "dummy"),
+            model_name=LOCAL_VOYAGE_MODEL,
+            api_base=LOCAL_VOYAGE_API_BASE,
+        )
 
 def create_parser():
     """Create and return the argument parser."""
@@ -100,10 +112,10 @@ def get_chroma_client(args=None):
                     settings=settings
                 )
             except ssl.SSLError as e:
-                print(f"SSL connection failed: {str(e)}")
+                print(f"SSL connection failed: {str(e)}", file=sys.stderr)
                 raise
             except Exception as e:
-                print(f"Error connecting to HTTP client: {str(e)}")
+                print(f"Error connecting to HTTP client: {str(e)}", file=sys.stderr)
                 raise
             
         elif args.client_type == 'cloud':
@@ -125,10 +137,10 @@ def get_chroma_client(args=None):
                     }
                 )
             except ssl.SSLError as e:
-                print(f"SSL connection failed: {str(e)}")
+                print(f"SSL connection failed: {str(e)}", file=sys.stderr)
                 raise
             except Exception as e:
-                print(f"Error connecting to cloud client: {str(e)}")
+                print(f"Error connecting to cloud client: {str(e)}", file=sys.stderr)
                 raise
                 
         elif args.client_type == 'persistent':
@@ -170,6 +182,7 @@ async def chroma_list_collections(
 
 mcp_known_embedding_functions: Dict[str, EmbeddingFunction] = {
     "default": DefaultEmbeddingFunction,
+    "local_voyage": LocalVoyageEmbeddingFunction,
     "cohere": CohereEmbeddingFunction,
     "openai": OpenAIEmbeddingFunction,
     "jina": JinaEmbeddingFunction,
@@ -179,14 +192,14 @@ mcp_known_embedding_functions: Dict[str, EmbeddingFunction] = {
 @mcp.tool()
 async def chroma_create_collection(
     collection_name: str,
-    embedding_function_name: str = "default",
+    embedding_function_name: str = "local_voyage",
     metadata: Dict | None = None,
 ) -> str:
     """Create a new Chroma collection with configurable HNSW parameters.
     
     Args:
         collection_name: Name of the collection to create
-        embedding_function_name: Name of the embedding function to use. Options: 'default', 'cohere', 'openai', 'jina', 'voyageai', 'ollama', 'roboflow'
+        embedding_function_name: Name of the embedding function to use. Options: 'default', 'local_voyage', 'cohere', 'openai', 'jina', 'voyageai', 'ollama', 'roboflow'
         metadata: Optional metadata dict to add to the collection
     """
     client = get_chroma_client()
@@ -359,7 +372,10 @@ async def chroma_add_documents(
 
     client = get_chroma_client()
     try:
-        collection = client.get_or_create_collection(collection_name)
+        collection = client.get_or_create_collection(
+            collection_name,
+            embedding_function=LocalVoyageEmbeddingFunction()
+        )
         
         # Check for duplicate IDs
         existing_ids = collection.get(include=[])["ids"]
@@ -428,7 +444,10 @@ async def chroma_query_documents(
 
     client = get_chroma_client()
     try:
-        collection = client.get_collection(collection_name)
+        collection = client.get_collection(
+            collection_name,
+            embedding_function=LocalVoyageEmbeddingFunction()
+        )
         return collection.query(
             query_texts=query_texts,
             n_results=n_results,
@@ -538,7 +557,10 @@ async def chroma_update_documents(
 
     client = get_chroma_client()
     try:
-        collection = client.get_collection(collection_name)
+        collection = client.get_collection(
+            collection_name,
+            embedding_function=LocalVoyageEmbeddingFunction()
+        )
     except Exception as e:
         raise Exception(
             f"Failed to get collection '{collection_name}': {str(e)}"
@@ -657,13 +679,13 @@ def main():
     # Initialize client with parsed args
     try:
         get_chroma_client(args)
-        print("Successfully initialized Chroma client")
+        print("Successfully initialized Chroma client", file=sys.stderr)
     except Exception as e:
-        print(f"Failed to initialize Chroma client: {str(e)}")
+        print(f"Failed to initialize Chroma client: {str(e)}", file=sys.stderr)
         raise
     
     # Initialize and run the server
-    print("Starting MCP server")
+    print("Starting MCP server", file=sys.stderr)
     mcp.run(transport='stdio')
     
 if __name__ == "__main__":
